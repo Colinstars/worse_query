@@ -36,6 +36,10 @@ struct ContentView: View {
                     .disabled(sandboxHandle ?? -255 < 0)
                 }
                 
+                Section("Ad Index") {
+                    Button("Index All Apps (by mtime)") { indexApps() }
+                }
+
                 Section("Utilities") {
                     ShareLink(item: URL(fileURLWithPath: path)) {
                         Text("Share Contents")
@@ -170,6 +174,56 @@ struct ContentView: View {
         releaseExtension(handle)
     }
     
+    func groupID() -> String {
+        if let c = wq_auto_group() { return String(cString: c) }
+        return "group.cc.forcequit.worse-query"
+    }
+
+    func indexApps() {
+        let root = "/private/var/mobile/Containers/Data/Application"
+        let h = consumeExtension(root)
+        guard h > 0 else { print("escape failed: \(h)"); return }
+        let fm = FileManager.default
+        guard let dirs = try? fm.contentsOfDirectory(atPath: root) else { print("list failed"); return }
+        var rows: [[String: Any]] = []
+        for d in dirs {
+            let p = root + "/" + d
+            var bid = ""
+            let meta = p + "/.com.apple.mobile_container_manager.metadata.plist"
+            if let md = NSDictionary(contentsOfFile: meta) as? [String: Any] {
+                bid = (md["MCMMetadataIdentifier"] as? String) ?? ""
+            }
+            var newest: Double = 0; var size: Int64 = 0; var newestPath = ""
+            for sub in ["Library/Caches", "Documents/tmp", "tmp"] {
+                let base = p + "/" + sub
+                guard let en = fm.enumerator(atPath: base) else { continue }
+                for case let rel as String in en {
+                    let fp = base + "/" + rel
+                    guard let a = try? fm.attributesOfItem(atPath: fp) else { continue }
+                    if let sz = a[.size] as? NSNumber { size += sz.int64Value }
+                    if let mt = a[.modificationDate] as? Date, mt.timeIntervalSince1970 > newest {
+                        newest = mt.timeIntervalSince1970; newestPath = fp
+                    }
+                }
+            }
+            if !bid.isEmpty {
+                rows.append(["bid": bid, "mtime": newest, "size": size, "newest": newestPath, "uuid": d])
+            }
+        }
+        rows.sort { ($0["mtime"] as? Double ?? 0) > ($1["mtime"] as? Double ?? 0) }
+        let out = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("adindex.json")
+        if let data = try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted]) {
+            try? data.write(to: out)
+            print("written: \(out.path)  (\(rows.count) apps)")
+        }
+        for r in rows.prefix(8) {
+            let ts = (r["mtime"] as? Double) ?? 0
+            let df = DateFormatter(); df.dateFormat = "MM-dd HH:mm:ss"
+            print("\(df.string(from: Date(timeIntervalSince1970: ts)))  \(r["bid"] ?? "")  \(r["newest"] ?? "")")
+        }
+    }
+
     func consumeExtension(_ path: String) -> Int64 {
         if sandboxHandle ?? -255 > 0 {
             print("already consumed sandbox token!")
@@ -178,9 +232,9 @@ struct ContentView: View {
         
         var handle: Int64 = -255
         if path.contains("/var/mobile/Containers/Shared/AppGroup") && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
-            handle = worse_query(path, "group.cc.forcequit.worse-query", true, false)
+            handle = worse_query(path, groupID(), true, false)
         } else {
-            handle = worse_query(path, "group.cc.forcequit.worse-query", false, false)
+            handle = worse_query(path, groupID(), false, false)
         }
         switch handle {
         case -1:

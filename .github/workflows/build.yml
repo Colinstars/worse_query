@@ -6,25 +6,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Toolchain
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
         run: |
-          xcodebuild -version
-          xcodebuild -showsdks | grep -A3 "iOS SDKs"
+          cp project.yml . 2>/dev/null || true
+          xcodegen generate --spec project.yml
+          ls -la *.xcodeproj
 
       - name: Build
         run: |
           set -o pipefail
-          if ! xcodebuild -project worse_query.xcodeproj -scheme worse_query \
-              -configuration Release -sdk iphoneos -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-              build 2>&1 | tail -40; then
-            echo "=== retry with deployment target 26.0 ==="
-            xcodebuild -project worse_query.xcodeproj -scheme worse_query \
-              -configuration Release -sdk iphoneos -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-              IPHONEOS_DEPLOYMENT_TARGET=26.0 build 2>&1 | tail -40
-          fi
-          find build/Build/Products -name "*.app" -maxdepth 3
+          for T in 17.0 26.0; do
+            echo "=== try deployment target $T ==="
+            if xcodebuild -project worse_query.xcodeproj -scheme worse_query \
+                -configuration Release -sdk iphoneos -derivedDataPath build \
+                CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+                IPHONEOS_DEPLOYMENT_TARGET=$T build 2>&1 | tail -50; then
+              if find build/Build/Products -name "*.app" | grep -q .; then break; fi
+            fi
+          done
 
       - name: Package IPA
         run: |

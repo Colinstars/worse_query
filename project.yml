@@ -13,6 +13,15 @@ targets:
       - path: worse_query
         excludes:
           - "*.h"
+    info:
+      path: worse_query/Info.plist
+      properties:
+        CFBundleDisplayName: worse_query
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.forcequit.worse-query
@@ -20,12 +29,6 @@ targets:
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: worse_query/worse_query-Bridging-Header.h
         TARGETED_DEVICE_FAMILY: "1,2"
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
-    dependencies:
-      - sdk: Foundation.framework
-      - sdk: UIKit.framework

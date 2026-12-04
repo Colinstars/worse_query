@@ -251,22 +251,17 @@ struct ContentView: View {
             handle = worse_query(path, groupID(), false, false)
         }
         switch handle {
-        case -1:
-            print("failed to access group!")
-        case -2:
-            print("failed to resolve functions!")
-        case -3:
-            print("failed to create query!")
-        case -4:
-            print("failed to create symlink!")
-        case -5:
-            print("query rejected!")
-        case -6:
-            print("kernel refused extension issue!")
-        case -255:
-            print("target doesn't exist!")
-        default:
-            print("handle: \(handle)")
+        case -1: log("failed to access group!")
+        case -2: log("failed to resolve functions!")
+        case -3: log("failed to create query!")
+        case -4: log("failed to create symlink!")
+        case -5: log("query rejected!")
+        case -6: log("kernel refused extension issue!")
+        case -255: log("target doesn't exist!")
+        default: log("handle: \(handle)")
+        }
+        if handle < 0, let e = wq_last_error(), strlen(e) > 0 {
+            log("detail: \(String(cString: e))")
         }
         return handle
     }

@@ -28,7 +28,13 @@
 #include <stdlib.h>
 #include <xpc/xpc.h>
 #include <sys/stat.h>
+#include <errno.h>
+#include <string.h>
 #include "worse_query.h"
+
+static char wqerr[300] = {0};
+const char *wq_last_error(void) { return wqerr; }
+static void wq_set_error(const char *what, int e) { snprintf(wqerr, sizeof(wqerr), "%s: %s (%d)", what, strerror(e), e); }
 
 typedef void *(*container_query_create_fn)(void);
 typedef void (*container_query_set_class_fn)(void *, uint64_t);
@@ -109,7 +115,18 @@ int64_t worse_query(NSString *target, NSString *group, bool alt_flags, bool crea
     
     // Set up symlink
     [files removeItemAtPath: caches error: nil];
-    if ([files createSymbolicLinkAtPath: caches withDestinationPath: target error: nil] == false) {
+    NSString *libParent = [caches stringByDeletingLastPathComponent];
+    if (![files fileExistsAtPath: libParent]) {
+        NSError *mkErr = nil;
+        if (![files createDirectoryAtPath: libParent withIntermediateDirectories: YES attributes: nil error: &mkErr]) {
+            wq_set_error("mkdir Library failed", (int)mkErr.code);
+            dlclose(mgr);
+            return -4;
+        }
+    }
+    NSError *symErr = nil;
+    if ([files createSymbolicLinkAtPath: caches withDestinationPath: target error: &symErr] == false) {
+        wq_set_error("symlink failed", (int)(symErr.code ? symErr.code : errno));
         dlclose(mgr);
         return -4; // Failed to create symlink
     }

@@ -1,0 +1,35 @@
+name: build-ipa
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | head -20
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project worse_query.xcodeproj \
+            -scheme worse_query -configuration Release -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            IPHONEOS_DEPLOYMENT_TARGET=17.0 \
+            build 2>&1 | tail -80
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/Build/Products -name "*.app" -maxdepth 3 | head -1)
+          echo "APP=$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry worse_query.ipa Payload && ls -lh worse_query.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worse_query-ipa
+          path: out/worse_query.ipa

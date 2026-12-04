@@ -174,6 +174,8 @@ struct ContentView: View {
         releaseExtension(handle)
     }
     
+    func log(_ t: String) { console.output += t + "\n" }
+
     func groupID() -> String {
         if let c = wq_auto_group() { return String(cString: c) }
         return "group.cc.forcequit.worse-query"
@@ -182,9 +184,9 @@ struct ContentView: View {
     func indexApps() {
         let root = "/private/var/mobile/Containers/Data/Application"
         let h = consumeExtension(root)
-        guard h > 0 else { print("escape failed: \(h)"); return }
+        guard h > 0 else { log("escape failed: \(h)"); return }
         let fm = FileManager.default
-        guard let dirs = try? fm.contentsOfDirectory(atPath: root) else { print("list failed"); return }
+        guard let dirs = try? fm.contentsOfDirectory(atPath: root) else { log("list failed"); return }
         var rows: [[String: Any]] = []
         for d in dirs {
             let p = root + "/" + d
@@ -215,12 +217,24 @@ struct ContentView: View {
             .appendingPathComponent("adindex.json")
         if let data = try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted]) {
             try? data.write(to: out)
-            print("written: \(out.path)  (\(rows.count) apps)")
+            log("written: \(out.path)  (\(rows.count) apps)")
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: rows) {
+            var req = URLRequest(url: URL(string: "http://127.0.0.1:8765/index")!)
+            req.httpMethod = "POST"
+            req.httpBody = data
+            req.timeoutInterval = 5
+            URLSession.shared.dataTask(with: req) { _, resp, err in
+                DispatchQueue.main.async {
+                    let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                    self.log(err == nil ? "POST ok \(code)" : "POST failed: \(err!.localizedDescription)")
+                }
+            }.resume()
         }
         for r in rows.prefix(8) {
             let ts = (r["mtime"] as? Double) ?? 0
             let df = DateFormatter(); df.dateFormat = "MM-dd HH:mm:ss"
-            print("\(df.string(from: Date(timeIntervalSince1970: ts)))  \(r["bid"] ?? "")  \(r["newest"] ?? "")")
+            log("\(df.string(from: Date(timeIntervalSince1970: ts)))  \(r["bid"] ?? "")  \(r["newest"] ?? "")")
         }
     }
 

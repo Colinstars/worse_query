@@ -38,11 +38,27 @@ final class Linker {
     }
 }
 
+var APP_MAP: [String: [String: String]] = {
+    guard let u = Bundle.main.url(forResource: "appmap", withExtension: "json"),
+          let d = try? Data(contentsOf: u),
+          let m = try? JSONSerialization.jsonObject(with: d) as? [String: [String: String]]
+    else { return [:] }
+    return m
+}()
+
 struct ContainerItem: Identifiable {
     let id = UUID()
     let path: String
     var uuid: String { (path as NSString).lastPathComponent }
     var hint: String = ""
+    var name: String {
+        if let e = APP_MAP[path] {
+            let n = e["name"] ?? ""
+            return n.isEmpty ? (e["bid"] ?? "") : n
+        }
+        return ""
+    }
+    var bid: String { APP_MAP[path]?["bid"] ?? "" }
 }
 
 struct FileItem: Identifiable {
@@ -70,9 +86,11 @@ struct ContentView: View {
                             ContainerView(item: c)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(c.uuid).font(.system(size: 11, design: .monospaced))
+                                Text(c.name.isEmpty ? c.uuid : c.name).font(.system(size: 14, weight: .medium))
+                                Text(c.bid.isEmpty ? c.uuid : c.bid)
+                                    .font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary).lineLimit(1)
                                 if !c.hint.isEmpty {
-                                    Text(c.hint).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                                    Text(c.hint).font(.caption2).foregroundColor(.gray).lineLimit(1)
                                 }
                             }
                         }
@@ -95,7 +113,7 @@ struct ContentView: View {
             let fm = FileManager.default
             for p in paths {
                 var hint = ""
-                if Linker.shared.ensure(p) {
+                if APP_MAP[p] == nil, Linker.shared.ensure(p) {
                     if let ls = try? fm.contentsOfDirectory(atPath: Linker.shared.linkPath + "/Library/Caches") {
                         hint = ls.filter { !$0.hasPrefix(".") }.prefix(3).joined(separator: " · ")
                     }

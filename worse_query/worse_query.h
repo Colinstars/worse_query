@@ -34,5 +34,6 @@ int64_t worse_query(NSString *path, NSString *group, bool alt_flags, bool create
 void worse_query_release(int64_t handle);
 
 const char *wq_last_error(void);
+int64_t worse_query_ex(NSString *target, NSString *group, bool alt_flags, bool create_dir, bool keep_link);
 
 #endif /* worse_query_h */

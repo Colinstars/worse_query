@@ -253,6 +253,28 @@ struct ContentView: View {
             let t = Date(timeIntervalSince1970: (h["t"] as? Double) ?? 0)
             self.log("\(df.string(from: t)) \(((h["path"] as? String) ?? "").suffix(60))")
         }
+        // 导出最近写入的 Cache.db（NSURLCache 本体）
+        var exported: [String] = []
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        var seenKey = Set<String>()
+        for h in hits {
+            let path = (h["path"] as? String) ?? ""
+            guard path.hasSuffix("Cache.db") || path.hasSuffix("Cache.db-wal") else { continue }
+            let key = (h["uuid"] as? String ?? "") + path
+            if seenKey.contains(key) { continue }
+            if exported.count >= 8 { break }
+            let sz = (h["size"] as? Int64) ?? 0
+            if sz > 80 * 1024 * 1024 { continue }
+            let name = (h["uuid"] as? String ?? "x").prefix(8) + "__" + path.split(separator: "/").suffix(2).joined(separator: "_")
+            let dst = docs.appendingPathComponent(String(name))
+            try? fm.removeItem(at: dst)
+            if (try? fm.copyItem(atPath: path, toPath: dst.path)) != nil {
+                seenKey.insert(key)
+                exported.append(String(name))
+            }
+        }
+        self.log("exported \(exported.count) db files")
+
         if let data = try? JSONSerialization.data(withJSONObject: Array(hits.prefix(400)), options: [.prettyPrinted]) {
             let out = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("recent.json")
             try? data.write(to: out)

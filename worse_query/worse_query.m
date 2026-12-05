@@ -63,6 +63,10 @@ static void clean_symlink(NSString *group) {
 
 // So, who's ready for round two?
 int64_t worse_query(NSString *target, NSString *group, bool alt_flags, bool create_dir) {
+    return worse_query_ex(target, group, alt_flags, create_dir, false);
+}
+
+int64_t worse_query_ex(NSString *target, NSString *group, bool alt_flags, bool create_dir, bool keep_link) {
     // Check if the target exists
     if (!create_dir) {
         struct stat st;
@@ -136,14 +140,14 @@ int64_t worse_query(NSString *target, NSString *group, bool alt_flags, bool crea
     if (!result) {
         query_free(query);
         dlclose(mgr);
-        clean_symlink(group);
+        if (!keep_link) clean_symlink(group);
         return -5; // Query rejected by containermanagerd
     }
     char *token = copy_sandbox_token(result);
     if (!token) {
         query_free(query);
         dlclose(mgr);
-        clean_symlink(group);
+        if (!keep_link) clean_symlink(group);
         return -6; // Kernel refused to issue a sandbox extension
     }
     
@@ -152,7 +156,7 @@ int64_t worse_query(NSString *target, NSString *group, bool alt_flags, bool crea
     query_free(query);
     free(token);
     dlclose(mgr);
-    clean_symlink(group);
+    if (!keep_link) clean_symlink(group);
     
     return handle;
 }

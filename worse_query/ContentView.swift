@@ -210,15 +210,28 @@ struct ContentView: View {
         let fm = FileManager.default
         var rows: [[String: Any]] = []
         var batch: [[String: Any]] = []
-        var idx = 0
+        var okConsume = 0, failConsume = 0, noBid = 0
+        var errSamples: [String] = []
         for p in paths {
-            idx += 1
             let h = worse_query(p, g, false, false)
-            guard h > 0 else { continue }
+            if h <= 0 {
+                failConsume += 1
+                if errSamples.count < 5 { errSamples.append("consume \(h): \(errText())") }
+                continue
+            }
+            okConsume += 1
             var bid = ""
             let meta = p + "/.com.apple.mobile_container_manager.metadata.plist"
             if let md = NSDictionary(contentsOfFile: meta) as? [String: Any] {
                 bid = (md["MCMMetadataIdentifier"] as? String) ?? ""
+            }
+            if bid.isEmpty {
+                noBid += 1
+                if errSamples.count < 10 {
+                    let exists = fm.fileExists(atPath: meta)
+                    let canList = (try? fm.contentsOfDirectory(atPath: p))?.count ?? -1
+                    errSamples.append("nobid \(exists) list=\(canList) \(p.suffix(12))")
+                }
             }
             var newest: Double = 0; var size: Int64 = 0; var newestPath = ""
             for sub in ["Library/Caches", "tmp"] {
@@ -246,8 +259,8 @@ struct ContentView: View {
             }
         }
         if !batch.isEmpty { send(["stage": "batch", "from": rows.count - batch.count, "total": paths.count, "rows": batch]) }
-        log("done: \(rows.count) apps")
-        send(["stage": "done", "total": rows.count, "group": g])
+        log("consume ok=\(okConsume) fail=\(failConsume) nobid=\(noBid) rows=\(rows.count)")
+        send(["stage": "done", "total": rows.count, "ok": okConsume, "fail": failConsume, "nobid": noBid, "errors": errSamples, "group": g])
     }
 
     func indexApps() {

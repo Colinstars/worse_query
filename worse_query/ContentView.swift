@@ -271,10 +271,15 @@ struct ContentView: View {
                         }
                     }
                 }
+                var entries: [String] = []
+                if let ls = try? fm.contentsOfDirectory(atPath: workBase + "/Library/Caches") {
+                    entries = Array(ls.prefix(14))
+                }
                 if !newestPath.isEmpty || !bid.isEmpty {
                     rows.append(["bid": bid.isEmpty ? "?" : bid, "mtime": newest, "size": size,
                                  "newest": newestPath, "uuid": (p as NSString).lastPathComponent,
-                                 "via": workBase == linkPath ? "link" : "direct", "part": usedPart])
+                                 "via": workBase == linkPath ? "link" : "direct", "part": usedPart,
+                                 "dirs": entries])
                 }
             }
             try? fm.removeItem(atPath: linkPath)

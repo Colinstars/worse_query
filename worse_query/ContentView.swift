@@ -211,7 +211,7 @@ struct ContentView: View {
         self.log("group: \(g)")
         let fm = FileManager.default
         guard let groupRoot = fm.containerURL(forSecurityApplicationGroupIdentifier: g) else {
-            self.log("no group root"); return
+            self.log("FATAL no group root"); return
         }
         let linkPath = groupRoot.appendingPathComponent("Library/Caches").path
         try? fm.createDirectory(atPath: (linkPath as NSString).deletingLastPathComponent,
@@ -219,73 +219,73 @@ struct ContentView: View {
         let base = "/private/var/mobile/Containers/Data/Application"
         let paths = (pathleak(base, 300000) as? [String]) ?? []
         self.log("containers: \(paths.count)")
+
         var rows: [[String: Any]] = []
-        var batch: [[String: Any]] = []
-        var okConsume = 0, failConsume = 0, noBid = 0
-        var errSamples: [String] = []
+        var diag: [[String: Any]] = []
+        var viaLink = 0, viaDirect = 0, neither = 0
+
         for (i, p) in paths.enumerated() {
             autoreleasepool {
-            let h = worse_query_ex(p, g, false, false, true)
-            if h <= 0 { failConsume += 1; return }
-            okConsume += 1
-            // 重建 symlink：Caches -> 目标容器
-            try? fm.removeItem(atPath: linkPath)
-            try? fm.createSymbolicLink(atPath: linkPath, withDestinationPath: p)
+            let h = worse_query_ex(p, g, false, false, true)   // true = 保留链接
+            if h <= 0 {
+                if diag.count < 20 { diag.append(["uuid": (p as NSString).lastPathComponent, "consume": h, "detail": errText()]) }
+                neither += 1
+                return
+            }
+            let lsLink = (try? fm.contentsOfDirectory(atPath: linkPath))?.count ?? -1
+            let lsDirect = (try? fm.contentsOfDirectory(atPath: p))?.count ?? -1
 
-            if i < 3 {
-                let exLink = fm.fileExists(atPath: linkPath)
-                let lsLink = (try? fm.contentsOfDirectory(atPath: linkPath))?.count ?? -1
-                let exDirect = fm.fileExists(atPath: p)
-                let lsDirect = (try? fm.contentsOfDirectory(atPath: p))?.count ?? -1
-                self.log("diag link ex=\(exLink) ls=\(lsLink) | direct ex=\(exDirect) ls=\(lsDirect)")
-            }
-            var bid = ""
-            let meta = linkPath + "/.com.apple.mobile_container_manager.metadata.plist"
-            if let md = NSDictionary(contentsOfFile: meta) as? [String: Any] {
-                bid = (md["MCMMetadataIdentifier"] as? String) ?? ""
-            }
-            if bid.isEmpty {
-                noBid += 1
-                if errSamples.count < 6 {
-                    let ex = fm.fileExists(atPath: meta)
-                    let ls = (try? fm.contentsOfDirectory(atPath: linkPath))?.count ?? -1
-                    errSamples.append("nobid ex=\(ex) ls=\(ls) \(p.suffix(10))")
+            var workBase = ""
+            if lsLink > 0 { workBase = linkPath; viaLink += 1 }
+            else if lsDirect > 0 { workBase = p; viaDirect += 1 }
+            else {
+                neither += 1
+                if diag.count < 20 {
+                    diag.append(["uuid": (p as NSString).lastPathComponent, "link": lsLink, "direct": lsDirect])
                 }
             }
-            var newest: Double = 0; var size: Int64 = 0; var newestPath = ""
-            if let en = fm.enumerator(atPath: linkPath + "/Library/Caches") {
-                var n = 0
-                for case let rel as String in en {
-                    n += 1; if n > 800 { break }
-                    let fp = linkPath + "/Library/Caches/" + rel
-                    guard let a = try? fm.attributesOfItem(atPath: fp) else { continue }
-                    if let sz = a[.size] as? NSNumber { size += sz.int64Value }
-                    if let mt = a[.modificationDate] as? Date, mt.timeIntervalSince1970 > newest {
-                        newest = mt.timeIntervalSince1970; newestPath = fp
+
+            if !workBase.isEmpty {
+                var bid = ""
+                for m in [workBase + "/.com.apple.mobile_container_manager.metadata.plist",
+                          p + "/.com.apple.mobile_container_manager.metadata.plist"] {
+                    if let md = NSDictionary(contentsOfFile: m) as? [String: Any],
+                       let id = md["MCMMetadataIdentifier"] as? String, !id.isEmpty { bid = id; break }
+                }
+                var newest: Double = 0; var size: Int64 = 0; var newestPath = ""
+                if let en = fm.enumerator(atPath: workBase + "/Library/Caches") {
+                    var n = 0
+                    for case let rel as String in en {
+                        n += 1; if n > 900 { break }
+                        let fp = workBase + "/Library/Caches/" + rel
+                        guard let a = try? fm.attributesOfItem(atPath: fp) else { continue }
+                        if let sz = a[.size] as? NSNumber { size += sz.int64Value }
+                        if let mt = a[.modificationDate] as? Date, mt.timeIntervalSince1970 > newest {
+                            newest = mt.timeIntervalSince1970; newestPath = fp
+                        }
                     }
+                }
+                if !newestPath.isEmpty || !bid.isEmpty {
+                    rows.append(["bid": bid.isEmpty ? "?" : bid, "mtime": newest, "size": size,
+                                 "newest": newestPath, "uuid": (p as NSString).lastPathComponent,
+                                 "via": workBase == linkPath ? "link" : "direct"])
                 }
             }
             try? fm.removeItem(atPath: linkPath)
             worse_query_release(h)
-            if bid.isEmpty { return }
-            let row: [String: Any] = ["bid": bid, "mtime": newest, "size": size, "newest": newestPath, "uuid": (p as NSString).lastPathComponent]
-            rows.append(row); batch.append(row)
-            if batch.count >= 15 {
-                let payload = batch; batch = []
-                self.send(["stage": "batch", "from": rows.count - payload.count, "total": paths.count, "rows": payload])
             }
-            }
-            if i % 30 == 0 { Thread.sleep(forTimeInterval: 0.03) }
+            if i % 30 == 0 { Thread.sleep(forTimeInterval: 0.02) }
         }
-        if !batch.isEmpty { self.send(["stage": "batch", "from": rows.count - batch.count, "total": paths.count, "rows": batch]) }
-        self.log("ok=\(okConsume) fail=\(failConsume) nobid=\(noBid) rows=\(rows.count)")
-        // 落盘到自己 Documents，供 house_arrest 拉取
+
+        rows.sort { ($0["mtime"] as? Double ?? 0) > ($1["mtime"] as? Double ?? 0) }
+        self.log("link=\(viaLink) direct=\(viaDirect) none=\(neither) rows=\(rows.count)")
+        for d in diag.prefix(3) { self.log("diag \(d)") }
         if let data = try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted]) {
             let out = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("adindex.json")
             try? data.write(to: out)
-            self.log("saved \(out.path)")
+            self.log("saved \(rows.count) rows")
         }
-        self.send(["stage": "done", "total": rows.count, "ok": okConsume, "fail": failConsume, "nobid": noBid, "errors": errSamples, "group": g])
+        self.send(["stage": "done", "rows": rows.count, "link": viaLink, "direct": viaDirect, "none": neither, "diag": diag])
         }
     }
 

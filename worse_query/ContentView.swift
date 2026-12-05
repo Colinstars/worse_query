@@ -226,7 +226,9 @@ struct ContentView: View {
 
         for (i, p) in paths.enumerated() {
             autoreleasepool {
-            let h = worse_query_ex(p, g, false, false, true)   // true = 保留链接
+            var h = worse_query_part(p, g, 1, true)   // 1 = 容器根
+            var usedPart: UInt64 = 1
+            if h <= 0 { h = worse_query_part(p, g, 3, true); usedPart = 3 }  // 3 = Library/Caches
             if h <= 0 {
                 if diag.count < 20 { diag.append(["uuid": (p as NSString).lastPathComponent, "consume": h, "detail": errText()]) }
                 neither += 1
@@ -251,6 +253,10 @@ struct ContentView: View {
                           p + "/.com.apple.mobile_container_manager.metadata.plist"] {
                     if let md = NSDictionary(contentsOfFile: m) as? [String: Any],
                        let id = md["MCMMetadataIdentifier"] as? String, !id.isEmpty { bid = id; break }
+                    if let data = FileManager.default.contents(atPath: m),
+                       let pl = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+                       let md = pl as? [String: Any],
+                       let id = md["MCMMetadataIdentifier"] as? String, !id.isEmpty { bid = id; break }
                 }
                 var newest: Double = 0; var size: Int64 = 0; var newestPath = ""
                 if let en = fm.enumerator(atPath: workBase + "/Library/Caches") {
@@ -268,7 +274,7 @@ struct ContentView: View {
                 if !newestPath.isEmpty || !bid.isEmpty {
                     rows.append(["bid": bid.isEmpty ? "?" : bid, "mtime": newest, "size": size,
                                  "newest": newestPath, "uuid": (p as NSString).lastPathComponent,
-                                 "via": workBase == linkPath ? "link" : "direct"])
+                                 "via": workBase == linkPath ? "link" : "direct", "part": usedPart])
                 }
             }
             try? fm.removeItem(atPath: linkPath)

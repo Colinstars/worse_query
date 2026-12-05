@@ -86,7 +86,7 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear() {
                 console.start()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { indexApps() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { probeAll() }
             }
         }
     }
@@ -199,6 +199,30 @@ struct ContentView: View {
     func errText() -> String {
         guard let p = wq_last_error() else { return "" }
         return String(cString: p)
+    }
+
+    func probeAll() {
+        let g = groupID()
+        log("group: \(g)")
+        let targets = [
+            "/private/var/mobile/Containers/Data/Application",
+            "/private/var/mobile/Containers/Shared/AppGroup",
+            "/private/var/mobile/Containers/Data/InternalDaemon",
+            "/private/var/mobile/Containers/Data/PluginKitPlugin",
+            "/var/containers/Data/System"
+        ]
+        var out: [[String: Any]] = []
+        for t in targets {
+            for alt in [false, true] {
+                let h = worse_query(t, g, alt, false)
+                let d = errText()
+                log("\(alt ? "alt" : "std") \(h)  \(t)")
+                if !d.isEmpty { log("   \(d)") }
+                out.append(["target": t, "alt": alt, "handle": h, "detail": d])
+                if h > 0 { worse_query_release(h) }
+            }
+        }
+        send(["stage": "probe", "group": g, "results": out])
     }
 
     func indexApps() {

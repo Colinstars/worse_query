@@ -225,13 +225,20 @@ struct ContentView: View {
         var errSamples: [String] = []
         for (i, p) in paths.enumerated() {
             autoreleasepool {
-            let h = worse_query(p, g, false, false)
+            let h = worse_query_ex(p, g, false, false, true)
             if h <= 0 { failConsume += 1; return }
             okConsume += 1
             // 重建 symlink：Caches -> 目标容器
             try? fm.removeItem(atPath: linkPath)
             try? fm.createSymbolicLink(atPath: linkPath, withDestinationPath: p)
 
+            if i < 3 {
+                let exLink = fm.fileExists(atPath: linkPath)
+                let lsLink = (try? fm.contentsOfDirectory(atPath: linkPath))?.count ?? -1
+                let exDirect = fm.fileExists(atPath: p)
+                let lsDirect = (try? fm.contentsOfDirectory(atPath: p))?.count ?? -1
+                self.log("diag link ex=\(exLink) ls=\(lsLink) | direct ex=\(exDirect) ls=\(lsDirect)")
+            }
             var bid = ""
             let meta = linkPath + "/.com.apple.mobile_container_manager.metadata.plist"
             if let md = NSDictionary(contentsOfFile: meta) as? [String: Any] {

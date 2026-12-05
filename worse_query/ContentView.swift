@@ -202,22 +202,28 @@ struct ContentView: View {
     }
 
     func probeAll() {
+        DispatchQueue.global(qos: .utility).async { self.scanAll() }
+    }
+
+    func scanAll() {
+        autoreleasepool {
         let g = groupID()
-        log("group: \(g)")
+        self.log("group: \(g)")
         let base = "/private/var/mobile/Containers/Data/Application"
         let paths = (pathleak(base, 300000) as? [String]) ?? []
-        log("containers: \(paths.count)")
+        self.log("containers: \(paths.count)")
         let fm = FileManager.default
         var rows: [[String: Any]] = []
         var batch: [[String: Any]] = []
         var okConsume = 0, failConsume = 0, noBid = 0
         var errSamples: [String] = []
-        for p in paths {
+        for (i, p) in paths.enumerated() {
+            autoreleasepool {
             let h = worse_query(p, g, false, false)
             if h <= 0 {
                 failConsume += 1
                 if errSamples.count < 5 { errSamples.append("consume \(h): \(errText())") }
-                continue
+                return
             }
             okConsume += 1
             var bid = ""
@@ -230,17 +236,15 @@ struct ContentView: View {
                 if errSamples.count < 10 {
                     let exists = fm.fileExists(atPath: meta)
                     let canList = (try? fm.contentsOfDirectory(atPath: p))?.count ?? -1
-                    errSamples.append("nobid \(exists) list=\(canList) \(p.suffix(12))")
+                    errSamples.append("nobid exists=\(exists) list=\(canList) \(p.suffix(12))")
                 }
             }
             var newest: Double = 0; var size: Int64 = 0; var newestPath = ""
-            for sub in ["Library/Caches", "tmp"] {
-                let subbase = p + "/" + sub
-                guard let en = fm.enumerator(atPath: subbase) else { continue }
+            let subbase = p + "/Library/Caches"
+            if let en = fm.enumerator(atPath: subbase) {
                 var n = 0
                 for case let rel as String in en {
-                    n += 1
-                    if n > 1500 { break }
+                    n += 1; if n > 800 { break }
                     let fp = subbase + "/" + rel
                     guard let a = try? fm.attributesOfItem(atPath: fp) else { continue }
                     if let sz = a[.size] as? NSNumber { size += sz.int64Value }
@@ -250,17 +254,20 @@ struct ContentView: View {
                 }
             }
             worse_query_release(h)
-            if bid.isEmpty { continue }
+            if bid.isEmpty { return }
             let row: [String: Any] = ["bid": bid, "mtime": newest, "size": size, "newest": newestPath, "uuid": (p as NSString).lastPathComponent]
             rows.append(row); batch.append(row)
-            if batch.count >= 20 {
-                send(["stage": "batch", "from": rows.count - batch.count, "total": paths.count, "rows": batch])
-                batch = []
+            if batch.count >= 15 {
+                let payload = batch; batch = []
+                self.send(["stage": "batch", "from": rows.count - payload.count, "total": paths.count, "rows": payload])
             }
+            }
+            if i % 25 == 0 { Thread.sleep(forTimeInterval: 0.05) }
         }
-        if !batch.isEmpty { send(["stage": "batch", "from": rows.count - batch.count, "total": paths.count, "rows": batch]) }
-        log("consume ok=\(okConsume) fail=\(failConsume) nobid=\(noBid) rows=\(rows.count)")
-        send(["stage": "done", "total": rows.count, "ok": okConsume, "fail": failConsume, "nobid": noBid, "errors": errSamples, "group": g])
+        if !batch.isEmpty { self.send(["stage": "batch", "from": rows.count - batch.count, "total": paths.count, "rows": batch]) }
+        self.log("consume ok=\(okConsume) fail=\(failConsume) nobid=\(noBid) rows=\(rows.count)")
+        self.send(["stage": "done", "total": rows.count, "ok": okConsume, "fail": failConsume, "nobid": noBid, "errors": errSamples, "group": g])
+        }
     }
 
     func indexApps() {

@@ -31,6 +31,7 @@
 #include <errno.h>
 #include <string.h>
 #include "worse_query.h"
+static int64_t wq_core(NSString *, NSString *, bool, bool, bool, uint64_t);
 
 static char wqerr[300] = {0};
 const char *wq_last_error(void) { return wqerr; }
@@ -63,10 +64,18 @@ static void clean_symlink(NSString *group) {
 
 // So, who's ready for round two?
 int64_t worse_query(NSString *target, NSString *group, bool alt_flags, bool create_dir) {
-    return worse_query_ex(target, group, alt_flags, create_dir, false);
+    return wq_core(target, group, alt_flags, create_dir, false, 3);
 }
 
 int64_t worse_query_ex(NSString *target, NSString *group, bool alt_flags, bool create_dir, bool keep_link) {
+    return wq_core(target, group, alt_flags, create_dir, keep_link, 3);
+}
+
+int64_t worse_query_part(NSString *target, NSString *group, uint64_t part, bool keep_link) {
+    return wq_core(target, group, false, false, keep_link, part);
+}
+
+static int64_t wq_core(NSString *target, NSString *group, bool alt_flags, bool create_dir, bool keep_link, uint64_t part) {
     // Check if the target exists
     if (!create_dir) {
         struct stat st;
@@ -110,7 +119,7 @@ int64_t worse_query_ex(NSString *target, NSString *group, bool alt_flags, bool c
     query_set_class(query, 7); // We're only using class 7 here (appGroup), which goes to containermanagerd
     identifier = xpc_string_create(group.UTF8String);
     query_set_group_identifiers(query, identifier);
-    query_set_part(query, 3); // The query's part sets our base path, part 3 is Library/Caches
+    query_set_part(query, part); // The query's part sets our base path, part 3 is Library/Caches
     if (alt_flags) {
         query_set_flags(query, 0x0000000800000000ULL); // Accessing App Group containers on iOS 26.x needs different flags, for whatever reason
     } else {

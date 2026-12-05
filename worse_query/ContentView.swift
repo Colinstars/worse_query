@@ -208,95 +208,57 @@ struct ContentView: View {
     func scanAll() {
         autoreleasepool {
         let g = groupID()
-        self.log("group: \(g)")
         let fm = FileManager.default
         guard let groupRoot = fm.containerURL(forSecurityApplicationGroupIdentifier: g) else {
-            self.log("FATAL no group root"); return
+            self.log("FATAL no group"); return
         }
         let linkPath = groupRoot.appendingPathComponent("Library/Caches").path
         try? fm.createDirectory(atPath: (linkPath as NSString).deletingLastPathComponent,
                                 withIntermediateDirectories: true, attributes: nil)
+        let cutoff = Date().addingTimeInterval(-1800)   // 最近 30 分钟
         let base = "/private/var/mobile/Containers/Data/Application"
         let paths = (pathleak(base, 300000) as? [String]) ?? []
-        self.log("containers: \(paths.count)")
+        self.log("containers: \(paths.count) | 查最近 30 分钟写入")
 
-        var rows: [[String: Any]] = []
-        var diag: [[String: Any]] = []
-        var viaLink = 0, viaDirect = 0, neither = 0
-
+        var hits: [[String: Any]] = []
+        var scanned = 0
         for (i, p) in paths.enumerated() {
             autoreleasepool {
-            var h = worse_query_part(p, g, 1, true)   // 1 = 容器根
-            var usedPart: UInt64 = 1
-            if h <= 0 { h = worse_query_part(p, g, 3, true); usedPart = 3 }  // 3 = Library/Caches
-            if h <= 0 {
-                if diag.count < 20 { diag.append(["uuid": (p as NSString).lastPathComponent, "consume": h, "detail": errText()]) }
-                neither += 1
-                return
-            }
-            let lsLink = (try? fm.contentsOfDirectory(atPath: linkPath))?.count ?? -1
-            let lsDirect = (try? fm.contentsOfDirectory(atPath: p))?.count ?? -1
-
-            var workBase = ""
-            if lsLink > 0 { workBase = linkPath; viaLink += 1 }
-            else if lsDirect > 0 { workBase = p; viaDirect += 1 }
-            else {
-                neither += 1
-                if diag.count < 20 {
-                    diag.append(["uuid": (p as NSString).lastPathComponent, "link": lsLink, "direct": lsDirect])
-                }
-            }
-
-            if !workBase.isEmpty {
-                var bid = ""
-                for m in [workBase + "/.com.apple.mobile_container_manager.metadata.plist",
-                          p + "/.com.apple.mobile_container_manager.metadata.plist"] {
-                    if let md = NSDictionary(contentsOfFile: m) as? [String: Any],
-                       let id = md["MCMMetadataIdentifier"] as? String, !id.isEmpty { bid = id; break }
-                    if let data = FileManager.default.contents(atPath: m),
-                       let pl = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-                       let md = pl as? [String: Any],
-                       let id = md["MCMMetadataIdentifier"] as? String, !id.isEmpty { bid = id; break }
-                }
-                var newest: Double = 0; var size: Int64 = 0; var newestPath = ""
-                if let en = fm.enumerator(atPath: workBase + "/Library/Caches") {
-                    var n = 0
-                    for case let rel as String in en {
-                        n += 1; if n > 900 { break }
-                        let fp = workBase + "/Library/Caches/" + rel
-                        guard let a = try? fm.attributesOfItem(atPath: fp) else { continue }
-                        if let sz = a[.size] as? NSNumber { size += sz.int64Value }
-                        if let mt = a[.modificationDate] as? Date, mt.timeIntervalSince1970 > newest {
-                            newest = mt.timeIntervalSince1970; newestPath = fp
-                        }
-                    }
-                }
-                var entries: [String] = []
-                if let ls = try? fm.contentsOfDirectory(atPath: workBase + "/Library/Caches") {
-                    entries = Array(ls.prefix(14))
-                }
-                if !newestPath.isEmpty || !bid.isEmpty {
-                    rows.append(["bid": bid.isEmpty ? "?" : bid, "mtime": newest, "size": size,
-                                 "newest": newestPath, "uuid": (p as NSString).lastPathComponent,
-                                 "via": workBase == linkPath ? "link" : "direct", "part": usedPart,
-                                 "dirs": entries])
+            let h = worse_query_part(p, g, 3, true)
+            if h <= 0 { return }
+            scanned += 1
+            let caches = linkPath + "/Library/Caches"
+            if let en = fm.enumerator(atPath: caches) {
+                var n = 0
+                for case let rel as String in en {
+                    n += 1; if n > 1200 { break }
+                    let fp = caches + "/" + rel
+                    guard let a = try? fm.attributesOfItem(atPath: fp) else { continue }
+                    if (a[.type] as? FileAttributeType) == .typeDirectory { continue }
+                    guard let mt = a[.modificationDate] as? Date, mt > cutoff else { continue }
+                    let sz = (a[.size] as? NSNumber)?.int64Value ?? 0
+                    hits.append(["t": mt.timeIntervalSince1970, "path": fp, "size": sz,
+                                 "uuid": (p as NSString).lastPathComponent])
                 }
             }
             try? fm.removeItem(atPath: linkPath)
             worse_query_release(h)
             }
-            if i % 30 == 0 { Thread.sleep(forTimeInterval: 0.02) }
+            if i % 40 == 0 { Thread.sleep(forTimeInterval: 0.02) }
         }
-
-        rows.sort { ($0["mtime"] as? Double ?? 0) > ($1["mtime"] as? Double ?? 0) }
-        self.log("link=\(viaLink) direct=\(viaDirect) none=\(neither) rows=\(rows.count)")
-        for d in diag.prefix(3) { self.log("diag \(d)") }
-        if let data = try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted]) {
-            let out = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("adindex.json")
+        hits.sort { ($0["t"] as? Double ?? 0) > ($1["t"] as? Double ?? 0) }
+        self.log("scanned=\(scanned) hits=\(hits.count)")
+        let df = DateFormatter(); df.dateFormat = "HH:mm:ss"
+        for h in hits.prefix(6) {
+            let t = Date(timeIntervalSince1970: (h["t"] as? Double) ?? 0)
+            self.log("\(df.string(from: t)) \(((h["path"] as? String) ?? "").suffix(60))")
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: Array(hits.prefix(400)), options: [.prettyPrinted]) {
+            let out = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("recent.json")
             try? data.write(to: out)
-            self.log("saved \(rows.count) rows")
+            self.log("saved \(min(hits.count,400)) hits")
         }
-        self.send(["stage": "done", "rows": rows.count, "link": viaLink, "direct": viaDirect, "none": neither, "diag": diag])
+        self.send(["stage": "recent", "scanned": scanned, "hits": hits.count])
         }
     }
 
